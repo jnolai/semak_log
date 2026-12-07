@@ -329,10 +329,13 @@
         <button onclick="switchTab('orphan_abc')" id="tab-orphan_abc" class="tab-btn px-3 py-2 rounded-t-lg text-xs font-medium border-b-2 border-transparent text-slate-600 hover:text-rose-700 whitespace-nowrap transition shrink-0 touch-manipulation">
 5. ❌ ID Tidak Didaftar (<span id="badge-orphan_abc">0</span>)
         </button>
+        <button onclick="switchTab('transaction_logs')" id="tab-transaction_logs" class="tab-btn px-3 py-2 rounded-t-lg text-xs font-medium border-b-2 border-transparent text-slate-600 hover:text-blue-700 whitespace-nowrap transition shrink-0 touch-manipulation">
+6. 📋 Rekod Transaksi Log (<span id="badge-transaction_logs">0</span>)
+        </button>
       </div>
 
       <!-- Row 2: Search Box + Jabatan Filter + Terminal Status Filter -->
-      <div class="p-3 sm:px-4 sm:py-3 bg-white border-b border-slate-200">
+      <div class="p-3 sm:px-4 sm:py-3 bg-white border-b border-slate-200 space-y-2.5">
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 w-full">
           <!-- Mobile Sheet Filter -->
           <div class="md:hidden">
@@ -392,6 +395,61 @@
             <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
             <span>Set Semula Penapis</span>
           </button>
+        </div>
+
+        <!-- Bar Julat Tarikh Khusus untuk Tab Rekod Transaksi Log -->
+        <div id="dateRangeFilterBar" class="hidden pt-2.5 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-bold text-blue-800 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
+              <i data-lucide="calendar-range" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
+              <span>Julat Tarikh Log:</span>
+            </span>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1">
+                <label for="logStartDate" class="text-[11px] font-semibold text-slate-500">Dari:</label>
+                <input
+                  type="date"
+                  id="logStartDate"
+                  onchange="handleDateRangeChange()"
+                  class="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer"
+                />
+              </div>
+
+              <span class="text-slate-400 font-bold text-xs">➔</span>
+
+              <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1">
+                <label for="logEndDate" class="text-[11px] font-semibold text-slate-500">Hingga:</label>
+                <input
+                  type="date"
+                  id="logEndDate"
+                  onchange="handleDateRangeChange()"
+                  class="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- Pintasan Pantas Julat Tarikh -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] font-medium text-slate-400 mr-0.5">Pintasan:</span>
+            <button type="button" onclick="applyQuickDatePreset('ALL')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 text-[11px] font-semibold transition touch-manipulation">
+              Semua Tarikh
+            </button>
+            <button type="button" onclick="applyQuickDatePreset('TODAY')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 text-[11px] font-semibold transition touch-manipulation">
+              Hari Ini
+            </button>
+            <button type="button" onclick="applyQuickDatePreset('7D')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 text-[11px] font-semibold transition touch-manipulation">
+              7 Hari Terakhir
+            </button>
+            <button type="button" onclick="applyQuickDatePreset('30D')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 text-[11px] font-semibold transition touch-manipulation">
+              30 Hari Terakhir
+            </button>
+            <button type="button" id="clearDateRangeBtn" onclick="applyQuickDatePreset('ALL')" class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold transition touch-manipulation">
+              <i data-lucide="x" class="w-3 h-3"></i>
+              <span>Padam Tarikh</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -598,6 +656,8 @@
     let selectedJabatan = 'ALL';
     let selectedTerminalStatus = 'ALL';
     let searchQuery = '';
+    let logStartDate = '';
+    let logEndDate = '';
     let currentPage = 1;
     const pageSize = 15;
     let chartsVisible = true;
@@ -616,7 +676,8 @@
       unmatchedE: [],
       unmatchedABC: [],
       masterE: [],
-      orphanABC: []
+      orphanABC: [],
+      transactionLogs: []
     };
 
     function isMobileViewport() {
@@ -662,6 +723,68 @@
       return clean;
     }
 
+    // Menghurai rentetan tarikh log (cth: "31/03/2026 10:36PM", "2026-03-31 14:20", "31-03-2026") kepada objek Date tempatan
+    function parseLogTimestamp(rawStr) {
+      const str = (rawStr || '').toString().trim();
+      if (!str || str === '-') return null;
+
+      // Format 1: DD/MM/YYYY atau DD-MM-YYYY (dengan masa 12j/24j pilihan)
+      const dmyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[\s,T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i);
+      if (dmyMatch) {
+        const day = parseInt(dmyMatch[1], 10);
+        const month = parseInt(dmyMatch[2], 10) - 1;
+        const year = parseInt(dmyMatch[3], 10);
+        let hour = dmyMatch[4] ? parseInt(dmyMatch[4], 10) : 0;
+        const minute = dmyMatch[5] ? parseInt(dmyMatch[5], 10) : 0;
+        const second = dmyMatch[6] ? parseInt(dmyMatch[6], 10) : 0;
+        const ampm = (dmyMatch[7] || '').toUpperCase();
+
+        if (ampm === 'PM' && hour < 12) hour += 12;
+        if (ampm === 'AM' && hour === 12) hour = 0;
+
+        const dt = new Date(year, month, day, hour, minute, second);
+        if (!isNaN(dt.getTime())) return dt;
+      }
+
+      // Format 2: ISO YYYY-MM-DD
+      const ymdMatch = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[\s,T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i);
+      if (ymdMatch) {
+        const year = parseInt(ymdMatch[1], 10);
+        const month = parseInt(ymdMatch[2], 10) - 1;
+        const day = parseInt(ymdMatch[3], 10);
+        let hour = ymdMatch[4] ? parseInt(ymdMatch[4], 10) : 0;
+        const minute = ymdMatch[5] ? parseInt(ymdMatch[5], 10) : 0;
+        const second = ymdMatch[6] ? parseInt(ymdMatch[6], 10) : 0;
+        const ampm = (ymdMatch[7] || '').toUpperCase();
+
+        if (ampm === 'PM' && hour < 12) hour += 12;
+        if (ampm === 'AM' && hour === 12) hour = 0;
+
+        const dt = new Date(year, month, day, hour, minute, second);
+        if (!isNaN(dt.getTime())) return dt;
+      }
+
+      const fallback = new Date(str);
+      return isNaN(fallback.getTime()) ? null : fallback;
+    }
+
+    function toInputDateString(dateObj) {
+      if (!dateObj || isNaN(dateObj.getTime())) return '';
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseInputDateBoundary(ymdStr, isEndOfDay = false) {
+      if (!ymdStr) return null;
+      const parts = ymdStr.split('-').map(Number);
+      if (parts.length !== 3) return null;
+      return isEndOfDay
+        ? new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999)
+        : new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0);
+    }
+
     // Format nombor telefon Malaysia kepada format WhatsApp (601XXXXXXXX) termasuk kes Google Sheets buang '0' depan
     function formatWhatsAppNumber(rawPhone) {
       const raw = (rawPhone || '').toString().trim();
@@ -669,11 +792,9 @@
         return { display: 'Tiada Rekod', waDigits: '' };
       }
 
-      // Ambil nombor pertama jika terdapat lebih daripada satu nombor (dipisahkan koma, / atau baris baharu)
       const primary = raw.split(/[\/,;\n]/)[0].trim();
       let digits = primary.replace(/\D/g, '');
 
-      // Malaysia nombor mudah alih: 9-11 digit (cth: 123456789 tanpa 0, 0123456789, 60123456789)
       if (!digits || digits.length < 8 || digits.length > 13) {
         return { display: primary, waDigits: '' };
       }
@@ -684,13 +805,10 @@
         digits = '60' + digits;
       }
 
-      // Format paparan mesra baca Malaysia (contoh: 012-345 6789)
       let displayStr = primary;
       if (digits.startsWith('60')) {
         const localNum = '0' + digits.slice(2);
-        if (localNum.length === 10) {
-          displayStr = `${localNum.slice(0, 3)}-${localNum.slice(3)}`;
-        } else if (localNum.length === 11) {
+        if (localNum.length === 10 || localNum.length === 11) {
           displayStr = `${localNum.slice(0, 3)}-${localNum.slice(3)}`;
         } else {
           displayStr = localNum;
@@ -700,7 +818,6 @@
       return { display: displayStr, waDigits: digits };
     }
 
-    // Menyeragamkan kunci No. Siri Muamalat (Serial Number) antara Sheet E dan Sheet F
     function normalizeSerialKey(str) {
       let clean = (str || '').toString().toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
       if (!clean || clean === '-') return '';
@@ -737,7 +854,6 @@
       return { deptByTerminal, deptByName };
     }
 
-    // Bina carian No. Telefon berasaskan Nama daripada Sheet D (menyokong padanan tepat & padanan separa nama)
     function buildSheetDPhoneLookup() {
       const phoneByName = new Map();
 
@@ -753,7 +869,6 @@
       return phoneByName;
     }
 
-    // Padanan No. Siri Pendaftaran DBKL = NO. SIRI PENDAFTARAN di Sheet F (kunci rujukan: No. Siri Muamalat / Serial Number)
     function buildSheetFAssetLookup() {
       const assetByMuamalat = new Map();
       const assetByTerminal = new Map();
@@ -833,7 +948,6 @@
 
         const resolvedTID = (item.tidBank && item.tidBank !== '-') ? item.tidBank : (item.terminal || '-');
 
-        // Kunci rujukan utama pada No. Siri Muamalat (Serial Number) -> NO. SIRI PENDAFTARAN di Sheet F
         const siriFromSheetF =
           assetByMuamalat.get(keyMuamalat) ||
           assetByTerminal.get(keyTerm) ||
@@ -872,12 +986,12 @@
       const unmatchedE = [];
       const unmatchedABC = [];
       const matchedDNamesSet = new Set();
+      const mapDByName = new Map();
 
       sheetD_Names.forEach((dRow, idx) => {
         const keyNama = normalizeName(dRow.nama);
         const normJabatanD = normalizeDepartmentName(dRow.jabatan);
 
-        // Padankan No. Telefon mengikut Nama daripada Sheet D
         let phoneD = (dRow.noTelefon || '').toString().trim();
         if (!formatWhatsAppNumber(phoneD).waDigits && phoneByName.has(keyNama)) {
           phoneD = phoneByName.get(keyNama);
@@ -915,6 +1029,7 @@
           };
           allD.push(item);
           unmatchedABC.push(item);
+          if (keyNama && !mapDByName.has(keyNama)) mapDByName.set(keyNama, item);
         } else {
           const uniqueMobiles = [...new Set(userLogs.map(l => normalizeTerminal(l.mobile)).filter(Boolean))];
           const sheetsUsed = [...new Set(userLogs.map(l => l.sheet))];
@@ -961,6 +1076,7 @@
           };
 
           allD.push(item);
+          if (keyNama && !mapDByName.has(keyNama)) mapDByName.set(keyNama, item);
           if (overallStatus === 'FULL_MATCH') fullMatch.push(item);
           else unmatchedE.push(item);
         }
@@ -998,7 +1114,40 @@
         }
       });
 
-      computedResults = { allD, fullMatch, unmatchedE, unmatchedABC, masterE: enrichedMasterE, orphanABC };
+      // Susun Rekod Transaksi Log (Sheet A, B, C) dengan padanan Jabatan, No. Tel & Status Master E
+      const transactionLogs = filteredLogs.map((log, idx) => {
+        const keyNama = normalizeName(log.namaPengguna);
+        const normMobile = normalizeTerminal(log.mobile);
+        const dMatch = mapDByName.get(keyNama) || null;
+        const eMatch = mapE.get(normMobile) || null;
+        const parsedDate = parseLogTimestamp(log.tarikh);
+
+        const resolvedJabatan = dMatch?.jabatanD || eMatch?.jabatan || '-';
+        const resolvedPhone = dMatch?.noTelefonD || '-';
+        const formattedPhone = formatWhatsAppNumber(resolvedPhone);
+        const terminalStatus = eMatch?.status || 'TIADA_DI_E';
+        const siriDBKL = eMatch?.noSiriDBKL || '-';
+
+        return {
+          index: idx + 1,
+          sheet: log.sheet,
+          namaPengguna: log.namaPengguna,
+          mobile: normMobile || log.mobile || '-',
+          tarikh: log.tarikh || '-',
+          parsedDate,
+          timestampMs: parsedDate ? parsedDate.getTime() : 0,
+          jabatan: resolvedJabatan,
+          noTelefon: resolvedPhone,
+          registeredInD: Boolean(dMatch),
+          matchedInE: Boolean(eMatch),
+          terminalStatus,
+          terminalStatuses: eMatch ? [eMatch.status] : [],
+          noSiriDBKL: siriDBKL,
+          _searchIndex: `${log.namaPengguna} ${normMobile} ${log.mobile} ${log.tarikh} ${resolvedJabatan} ${resolvedPhone} ${formattedPhone.display} ${siriDBKL} SHEET ${log.sheet}`.toUpperCase()
+        };
+      }).sort((a, b) => b.timestampMs - a.timestampMs);
+
+      computedResults = { allD, fullMatch, unmatchedE, unmatchedABC, masterE: enrichedMasterE, orphanABC, transactionLogs };
       updateKPIsAndBadges();
       renderCharts();
       renderDeptBreakdownTable();
@@ -1385,7 +1534,7 @@
     }
 
     function updateKPIsAndBadges() {
-      const { allD, fullMatch, unmatchedE, unmatchedABC, masterE, orphanABC } = computedResults;
+      const { allD, fullMatch, unmatchedE, unmatchedABC, masterE, orphanABC, transactionLogs } = computedResults;
       const totalD = allD.length;
       const fullPct = totalD > 0 ? Math.round((fullMatch.length / totalD) * 100) : 0;
 
@@ -1401,6 +1550,7 @@
       document.getElementById('badge-unmatched_abc').textContent = unmatchedABC.length;
       document.getElementById('badge-master_e').textContent = masterE.length;
       document.getElementById('badge-orphan_abc').textContent = orphanABC.length;
+      document.getElementById('badge-transaction_logs').textContent = transactionLogs.length;
     }
 
     function switchTab(tabId) {
@@ -1418,9 +1568,20 @@
           unmatched_e: 'border-orange-600 text-orange-700',
           unmatched_abc: 'border-amber-600 text-amber-700',
           master_e: 'border-purple-600 text-purple-700',
-          orphan_abc: 'border-rose-600 text-rose-700'
+          orphan_abc: 'border-rose-600 text-rose-700',
+          transaction_logs: 'border-blue-600 text-blue-700'
         };
         activeBtn.className = `tab-btn px-3 py-2 rounded-t-lg text-xs font-semibold border-b-2 ${colorMap[tabId]} bg-white whitespace-nowrap transition shrink-0 touch-manipulation`;
+      }
+
+      // Paparkan bar penapis julat tarikh hanya untuk tab Rekod Transaksi Log
+      const dateBar = document.getElementById('dateRangeFilterBar');
+      if (dateBar) {
+        if (tabId === 'transaction_logs') {
+          dateBar.classList.remove('hidden');
+        } else {
+          dateBar.classList.add('hidden');
+        }
       }
 
       const contextBar = document.getElementById('tabContextBar');
@@ -1445,12 +1606,17 @@
         orphan_abc: {
           cls: 'px-3.5 sm:px-4 py-2.5 bg-rose-50/80 border-b border-rose-100 text-xs text-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5',
           txt: '❌ Pengguna A/B/C Tiada di Sheet D: Nama pengguna ini muncul dalam log Sheet A/B/C tetapi tiada dalam kunci utama Sheet D.'
+        },
+        transaction_logs: {
+          cls: 'px-3.5 sm:px-4 py-2.5 bg-blue-50/80 border-b border-blue-100 text-xs text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5',
+          txt: '📋 Rekod Transaksi Log (Sheet A, B & C): Semak sejarah penggunaan peranti mengikut julat tarikh, sumber sheet, jabatan atau kod terminal.'
         }
       };
 
       contextBar.className = contexts[tabId].cls;
       contextText.textContent = contexts[tabId].txt;
 
+      updateResetButtonVisibility();
       renderTable();
     }
 
@@ -1481,21 +1647,76 @@
       renderTable();
     }
 
+    function handleDateRangeChange() {
+      logStartDate = document.getElementById('logStartDate').value;
+      logEndDate = document.getElementById('logEndDate').value;
+      currentPage = 1;
+      updateDateClearButtonVisibility();
+      updateResetButtonVisibility();
+      renderTable();
+    }
+
+    function applyQuickDatePreset(preset) {
+      const startInput = document.getElementById('logStartDate');
+      const endInput = document.getElementById('logEndDate');
+
+      if (preset === 'ALL') {
+        logStartDate = '';
+        logEndDate = '';
+        startInput.value = '';
+        endInput.value = '';
+      } else {
+        // Gunakan tarikh semasa atau tarikh paling terkini dalam log sebagai rujukan jika perlu
+        const now = new Date();
+        const endStr = toInputDateString(now);
+        const startDt = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+        if (preset === '7D') {
+          startDt.setDate(startDt.getDate() - 6);
+        } else if (preset === '30D') {
+          startDt.setDate(startDt.getDate() - 29);
+        }
+
+        logStartDate = toInputDateString(startDt);
+        logEndDate = endStr;
+        startInput.value = logStartDate;
+        endInput.value = logEndDate;
+      }
+
+      currentPage = 1;
+      updateDateClearButtonVisibility();
+      updateResetButtonVisibility();
+      renderTable();
+    }
+
+    function updateDateClearButtonVisibility() {
+      const clearBtn = document.getElementById('clearDateRangeBtn');
+      if (!clearBtn) return;
+      if (logStartDate || logEndDate) clearBtn.classList.remove('hidden');
+      else clearBtn.classList.add('hidden');
+    }
+
     function resetAllFilters() {
       document.getElementById('searchInput').value = '';
       document.getElementById('jabatanFilter').value = 'ALL';
       document.getElementById('statusTerminalFilter').value = 'ALL';
+      document.getElementById('logStartDate').value = '';
+      document.getElementById('logEndDate').value = '';
       searchQuery = '';
       selectedJabatan = 'ALL';
       selectedTerminalStatus = 'ALL';
+      logStartDate = '';
+      logEndDate = '';
       currentPage = 1;
+      updateDateClearButtonVisibility();
       updateResetButtonVisibility();
       renderTable();
     }
 
     function updateResetButtonVisibility() {
       const btn = document.getElementById('resetFiltersBtn');
-      const hasFilter = searchQuery !== '' || selectedJabatan !== 'ALL' || selectedTerminalStatus !== 'ALL';
+      const hasDateFilter = activeTab === 'transaction_logs' && (logStartDate !== '' || logEndDate !== '');
+      const hasFilter = searchQuery !== '' || selectedJabatan !== 'ALL' || selectedTerminalStatus !== 'ALL' || hasDateFilter;
       if (hasFilter) btn.classList.remove('hidden');
       else btn.classList.add('hidden');
     }
@@ -1507,6 +1728,10 @@
       else if (activeTab === 'unmatched_abc') list = computedResults.unmatchedABC;
       else if (activeTab === 'master_e') list = computedResults.masterE;
       else if (activeTab === 'orphan_abc') list = computedResults.orphanABC;
+      else if (activeTab === 'transaction_logs') list = computedResults.transactionLogs;
+
+      const startBoundary = activeTab === 'transaction_logs' ? parseInputDateBoundary(logStartDate, false) : null;
+      const endBoundary = activeTab === 'transaction_logs' ? parseInputDateBoundary(logEndDate, true) : null;
 
       return list.filter(item => {
         if (searchQuery && !item._searchIndex.includes(searchQuery)) {
@@ -1515,7 +1740,7 @@
 
         if (selectedJabatan !== 'ALL') {
           let itemDept = '';
-          if (activeTab === 'master_e') {
+          if (activeTab === 'master_e' || activeTab === 'transaction_logs') {
             itemDept = normalizeDepartmentName(item.jabatan);
           } else if (activeTab === 'orphan_abc') {
             itemDept = normalizeDepartmentName(item.jabatanInferred);
@@ -1532,6 +1757,13 @@
             const statuses = item.terminalStatuses || [];
             if (!statuses.includes(selectedTerminalStatus)) return false;
           }
+        }
+
+        // Penapis julat tarikh bagi tab Rekod Transaksi Log
+        if (activeTab === 'transaction_logs' && (startBoundary || endBoundary)) {
+          if (!item.parsedDate) return false;
+          if (startBoundary && item.parsedDate < startBoundary) return false;
+          if (endBoundary && item.parsedDate > endBoundary) return false;
         }
 
         return true;
@@ -1570,6 +1802,103 @@
       document.getElementById('pageIndicator').textContent = `Halaman ${currentPage} / ${totalPages}`;
       document.getElementById('prevPageBtn').disabled = currentPage <= 1;
       document.getElementById('nextPageBtn').disabled = currentPage >= totalPages;
+
+      // TAB 6: REKOD TRANSAKSI LOG DENGAN JULAT TARIKH
+      if (activeTab === 'transaction_logs') {
+        thead.innerHTML = `
+          <tr>
+            <th class="px-4 py-3 w-12">Bil</th>
+            <th class="px-4 py-3">Tarikh & Masa Log</th>
+            <th class="px-4 py-3">Sumber</th>
+            <th class="px-4 py-3">Nama Pengguna & No. Tel</th>
+            <th class="px-4 py-3">Jabatan (Diseragamkan)</th>
+            <th class="px-4 py-3">Peranti (Mobile)</th>
+            <th class="px-4 py-3">Status Master E</th>
+          </tr>
+        `;
+
+        if (pageItems.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Tiada rekod transaksi log ditemui dalam julat tarikh atau penapis semasa.</td></tr>`;
+          mobileContainer.innerHTML = `<div class="p-8 text-center text-xs text-slate-400">Tiada rekod transaksi log ditemui dalam julat tarikh atau penapis semasa.</div>`;
+          lucide.createIcons();
+          return;
+        }
+
+        tbody.innerHTML = pageItems.map((row, idx) => {
+          const waChip = renderWhatsAppChip(row.noTelefon, row.namaPengguna, row.mobile);
+          const sheetBadgeColor = row.sheet === 'A'
+            ? 'bg-blue-100 text-blue-800 border-blue-200'
+            : (row.sheet === 'B' ? 'bg-indigo-100 text-indigo-800 border-indigo-200' : 'bg-cyan-100 text-cyan-800 border-cyan-200');
+
+          let statusBadge = '';
+          if (!row.matchedInE) {
+            statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-orange-100 text-orange-800">Tiada di E</span>`;
+          } else if (row.terminalStatus === 'PULANG') {
+            statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">PULANG</span>`;
+          } else {
+            statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">AKTIF</span>`;
+          }
+
+          return `
+            <tr class="hover:bg-blue-50/40 transition">
+              <td class="px-4 py-3 text-slate-500 font-medium">${startIdx + idx + 1}</td>
+              <td class="px-4 py-3 font-mono text-[11px] font-semibold text-slate-800 whitespace-nowrap">${escapeAttr(row.tarikh)}</td>
+              <td class="px-4 py-3">
+                <span class="inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-bold ${sheetBadgeColor}">
+                  Sheet ${escapeAttr(row.sheet)}
+                </span>
+              </td>
+              <td class="px-4 py-3">
+                <div class="font-bold text-slate-900">${escapeAttr(row.namaPengguna)}</div>
+                ${!row.registeredInD ? '<span class="text-[10px] font-semibold text-rose-600 block">⚠️ Tidak berdaftar di Sheet D</span>' : ''}
+                ${waChip}
+              </td>
+              <td class="px-4 py-3 text-slate-600 max-w-xs truncate" title="${escapeAttr(row.jabatan)}">${escapeAttr(row.jabatan)}</td>
+              <td class="px-4 py-3">
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                  ${escapeAttr(row.mobile)}
+                </span>
+                ${row.noSiriDBKL && row.noSiriDBKL !== '-' ? `<span class="block font-mono text-[10px] text-slate-500 mt-0.5">${escapeAttr(row.noSiriDBKL)}</span>` : ''}
+              </td>
+              <td class="px-4 py-3">${statusBadge}</td>
+            </tr>
+          `;
+        }).join('');
+
+        mobileContainer.innerHTML = pageItems.map((row, idx) => {
+          const waChip = renderWhatsAppChip(row.noTelefon, row.namaPengguna, row.mobile);
+          let statusBadge = !row.matchedInE
+            ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-100 text-orange-800">Tiada di E</span>`
+            : (row.terminalStatus === 'PULANG'
+              ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">PULANG</span>`
+              : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">AKTIF</span>`);
+
+          return `
+            <div class="p-3.5 bg-white space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-slate-400 font-medium">#${startIdx + idx + 1}</span>
+                  <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[11px]">Sheet ${escapeAttr(row.sheet)}</span>
+                  <span class="font-mono text-[11px] font-semibold text-slate-700">${escapeAttr(row.tarikh)}</span>
+                </div>
+                ${statusBadge}
+              </div>
+              <div>
+                <div class="font-bold text-slate-900">${escapeAttr(row.namaPengguna)}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${escapeAttr(row.jabatan)}</div>
+                ${waChip}
+              </div>
+              <div class="flex items-center justify-between bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100">
+                <span class="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold text-[11px]">${escapeAttr(row.mobile)}</span>
+                <span class="font-mono text-[10px] text-slate-500 truncate ml-2">${escapeAttr(row.noSiriDBKL || '-')}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        lucide.createIcons();
+        return;
+      }
 
       if (activeTab === 'master_e') {
         thead.innerHTML = `
@@ -1903,7 +2232,6 @@
 
       document.getElementById('modalUserName').textContent = item.namaD;
 
-      // Sediakan maklumat No. Telefon & Pautan Terus WhatsApp dari Sheet D mengikut padanan Nama
       const { display: phoneDisplay, waDigits } = formatWhatsAppNumber(item.noTelefonD);
       const terminalRef = item.mobilesFromABC.join(', ') || item.perantiRujukanD || '-';
       const waPrefillText = encodeURIComponent(
@@ -2044,7 +2372,6 @@
       modal.classList.remove('flex');
     }
 
-    // Muat naik CSV dinyahaktifkan sepenuhnya
     function openUploadModal() { return false; }
     function closeUploadModal() { return false; }
     function processUploadedCSV() { return false; }
@@ -2097,7 +2424,6 @@
 
       if (rows.length < 2) return [];
 
-      // Kesan baris pengepala sebenar dalam 15 baris teratas
       const knownHeaderTokens = [
         'NAMA', 'NAMA PENGGUNA', 'NAMA PEGAWAI',
         'NO TELEFON', 'NO. TELEFON', 'NO TEL', 'NO. TEL', 'TELEFON', 'PHONE', 'NO HP', 'HP',
@@ -2161,7 +2487,6 @@
       return '';
     }
 
-    // Ekstrak No. Telefon daripada baris Sheet D (menyokong format dengan atau tanpa '0' di depan)
     function extractPhoneFromSheetDRow(rowObj) {
       const explicitPhone = pickCol(
         rowObj,
@@ -2177,12 +2502,10 @@
         return explicitPhone;
       }
 
-      // Semakan sandaran pada setiap sel dalam baris (termasuk kes Google Sheets membuang '0' di depan, cth: 123456789)
       const vals = rowObj._rawValues || Object.values(rowObj);
       for (const v of vals) {
         if (typeof v === 'string') {
           const trimmed = v.trim();
-          // Abaikan kod peranti (P5858) atau nombor siri panjang (IMEI/SIM >= 14 digit)
           if (/^P\d{4}$/i.test(trimmed)) continue;
           const clean = trimmed.replace(/[\s\-()+]/g, '');
           if (/^(601\d{8,9}|01\d{8,9}|1\d{8,9})$/.test(clean)) {
@@ -2193,12 +2516,10 @@
       return '-';
     }
 
-    // Semak sama ada nilai tersebut ialah siri perkakasan Muamalat (bukan No. Siri Pendaftaran DBKL)
     function isHardwareSerialMuamalat(val) {
       return /^P{1,2}B0B/i.test((val || '').toString().trim());
     }
 
-    // Baca lajur NO. SIRI PENDAFTARAN di Sheet F (elak terambil lajur No. Siri Muamalat)
     function extractDBKLRegistrationNumber(rowObj) {
       const explicitVal = pickCol(
         rowObj,
@@ -2280,7 +2601,6 @@
         })).filter(x => x.nama);
 
         if (mapped.length > 0) {
-          // Pastikan jika nama berulang dalam Sheet D, rekod yang ada No. Telefon tidak hilang
           const phoneCache = new Map();
           mapped.forEach(item => {
             const k = normalizeName(item.nama);
@@ -2438,6 +2758,31 @@
 
     function exportCurrentCSV() {
       const filtered = getFilteredList();
+
+      if (activeTab === 'transaction_logs') {
+        const headers = ['Bil', 'Tarikh & Masa Log', 'Sumber Sheet', 'Nama Pengguna', 'No Telefon', 'Jabatan (Diseragamkan)', 'Peranti (Mobile)', 'No Siri Pendaftaran DBKL', 'Status Master E'];
+        const lines = [headers.join(',')];
+        filtered.forEach((r, idx) => {
+          const phone = formatWhatsAppNumber(r.noTelefon).display !== 'Tiada Rekod' ? formatWhatsAppNumber(r.noTelefon).display : '-';
+          lines.push([
+            idx + 1,
+            `"${r.tarikh}"`,
+            `"Sheet ${r.sheet}"`,
+            `"${r.namaPengguna}"`,
+            `"${phone}"`,
+            `"${r.jabatan}"`,
+            `"${r.mobile}"`,
+            `"${r.noSiriDBKL}"`,
+            `"${r.terminalStatus}"`
+          ].join(','));
+        });
+        const rangeSuffix = (logStartDate || logEndDate)
+          ? `_${logStartDate || 'awal'}_hingga_${logEndDate || 'kini'}`
+          : '';
+        downloadCSVFile(lines.join('\n'), `Rekod_Transaksi_Log_eZpay2026${rangeSuffix}.csv`);
+        return;
+      }
+
       if (activeTab === 'master_e') {
         const headers = ['No', 'Terminal', 'TID Bank', 'No Siri Pendaftaran DBKL (Sheet F)', 'No Siri Muamalat (Serial Number)', 'IMEI', 'SIM', 'Jabatan (Diseragamkan)', 'Status', 'Bil Log'];
         const lines = [headers.join(',')];
@@ -2503,7 +2848,6 @@
       }, 200);
     });
 
-    // Segerak segera apabila pengguna kembali membuka tab pelayar/skrin telefon
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && secondsRemaining <= 10) {
         manualSyncTrigger();
